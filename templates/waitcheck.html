@@ -357,7 +357,8 @@
             summary.style.display = 'none';
             allResults = [];
             activeFilter = 'all';
-            setProgress(1, '建立连接并初始化...');
+            setProgress(0, '正在连接扫描服务…');
+            let finished = false;
 
             try {
                 const params = new URLSearchParams({ keyword });
@@ -391,22 +392,25 @@
                                 renderSummary(allResults.length, liveClosed, allResults.length - liveClosed);
                                 renderResults();
                             } else if (data.type === 'done') {
+                                finished = true;
                                 setProgress(100, '扫描完成');
                                 allResults.sort((a, b) => new Date(b.time) - new Date(a.time));
                                 renderSummary(data.total, data.closed, data.open);
                                 renderResults();
                             } else if (data.type === 'error') {
+                                finished = true;
                                 setProgress(0, `运行异常: ${data.msg || '检测失败'}`);
-                                results.innerHTML = `<div class="empty">${escapeHtml(data.msg || '检测失败')}</div>`;
+                                if (!allResults.length) results.textContent = data.msg || '检测失败';
                             }
                         } catch (error) {
                             console.error('解析失败', error, line);
                         }
                     }
                 }
+                if (!finished) throw new Error('连接已断开，扫描结果不完整');
             } catch (error) {
                 setProgress(0, `运行异常: ${error.message}`);
-                results.innerHTML = `<div class="empty">运行异常: ${escapeHtml(error.message)}</div>`;
+                if (!allResults.length) results.textContent = error.message;
             } finally {
                 button.disabled = false;
             }

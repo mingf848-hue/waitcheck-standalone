@@ -1,3 +1,4 @@
+import json
 import os
 import re
 import hmac
@@ -188,24 +189,24 @@ def fetch_upstream(path, **kwargs):
 
 def open_upstream_stream(path, **kwargs):
     session = requests.Session()
-    response = session.get(
-        upstream_url(path),
-        stream=True,
-        timeout=(10, None),
-        allow_redirects=False,
+    request_options = {
+        "stream": True,
+        "timeout": (10, 40),
+        "allow_redirects": False,
+        "headers": {"Accept-Encoding": "identity"},
         **kwargs,
-    )
-    if upstream_requires_login(response):
-        response.close()
-        login_upstream(session)
-        response = session.get(
-            upstream_url(path),
-            stream=True,
-            timeout=(10, None),
-            allow_redirects=False,
-            **kwargs,
-        )
-    return session, response
+    }
+    try:
+        url = upstream_url(path)
+        response = session.get(url, **request_options)
+        if upstream_requires_login(response):
+            response.close()
+            login_upstream(session)
+            response = session.get(url, **request_options)
+        return session, response
+    except Exception:
+        session.close()
+        raise
 
 
 def extract_keywords(html):
@@ -270,22 +271,24 @@ def api_wait_check_stream():
                 params=upstream_params,
             )
             if response.status_code != 200:
-                yield response.text or f'{{"type":"progress","percent":0,"msg":"原接口返回 {response.status_code}"}}\n'
+                yield json.dumps({"type": "error", "msg": f"扫描服务返回 HTTP {response.status_code}"}) + "\n"
                 return
             for chunk in response.iter_content(chunk_size=None):
                 if chunk:
                     yield chunk
-        except Exception as exc:
-            yield f'{{"type":"progress","percent":0,"msg":"原接口连接失败: {str(exc)}"}}\n'
+        except Exception:
+            app.logger.exception("Waitcheck upstream stream interrupted")
+            yield json.dumps({"type": "error", "msg": "扫描服务连接中断，请重新开始"}) + "\n"
         finally:
             if response is not None:
                 response.close()
             if session is not None:
                 session.close()
 
-    proxied = Response(stream_with_context(generate()), mimetype="text/plain; charset=utf-8")
+    proxied = Response(stream_with_context(generate()), mimetype="application/x-ndjson")
     proxied.headers["X-Accel-Buffering"] = "no"
-    proxied.headers["Cache-Control"] = "no-cache"
+    proxied.headers["Cache-Control"] = "no-store, no-transform"
+    proxied.headers["Content-Encoding"] = "identity"
     proxied.headers["Access-Control-Allow-Origin"] = "*"
     return proxied
 
