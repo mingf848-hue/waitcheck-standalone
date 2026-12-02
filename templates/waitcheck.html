@@ -393,7 +393,8 @@
                                 renderResults();
                             } else if (data.type === 'done') {
                                 finished = true;
-                                setProgress(100, '扫描完成');
+                                const failedGroups = Number(data.groups_failed) || 0;
+                                setProgress(100, failedGroups ? `扫描结束，${failedGroups} 个群组未能读取` : '扫描完成');
                                 allResults.sort((a, b) => new Date(b.time) - new Date(a.time));
                                 renderSummary(data.total, data.closed, data.open);
                                 renderResults();
