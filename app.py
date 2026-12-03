@@ -164,10 +164,11 @@ def login_upstream(session):
         raise RuntimeError(data.get("message") or "上游登录失败")
 
 
-def fetch_upstream(path, **kwargs):
+def fetch_upstream(path, *, method="GET", **kwargs):
     session = requests.Session()
     try:
-        response = session.get(
+        response = session.request(
+            method,
             upstream_url(path),
             timeout=REQUEST_TIMEOUT,
             allow_redirects=False,
@@ -176,7 +177,8 @@ def fetch_upstream(path, **kwargs):
         if upstream_requires_login(response):
             response.close()
             login_upstream(session)
-            response = session.get(
+            response = session.request(
+                method,
                 upstream_url(path),
                 timeout=REQUEST_TIMEOUT,
                 allow_redirects=False,
@@ -185,6 +187,23 @@ def fetch_upstream(path, **kwargs):
         return response
     finally:
         session.close()
+
+@app.route("/api/wait_check_job", methods=["GET", "POST"])
+def api_wait_check_job():
+    try:
+        options = {"json": request.get_json(silent=True)} if request.method == "POST" else {"params": request.args}
+        upstream = fetch_upstream("/api/wait_check_job", method=request.method, **options)
+        try:
+            data = upstream.json()
+        except ValueError:
+            return jsonify(error="扫描服务暂不可用，请重新开始"), 502
+        response = jsonify(data)
+        response.status_code = upstream.status_code
+        response.headers["Cache-Control"] = "no-store"
+        return response
+    except (requests.RequestException, RuntimeError):
+        app.logger.exception("Waitcheck job request failed")
+        return jsonify(error="扫描服务连接失败，请重新开始"), 502
 
 
 def open_upstream_stream(path, **kwargs):
