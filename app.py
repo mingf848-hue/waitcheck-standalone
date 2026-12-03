@@ -1,6 +1,5 @@
 import json
 import os
-import re
 import hmac
 import secrets
 from urllib.parse import quote, urljoin
@@ -189,10 +188,12 @@ def fetch_upstream(path, *, method="GET", **kwargs):
         session.close()
 
 @app.route("/api/wait_check_job", methods=["GET", "POST"])
-def api_wait_check_job():
+@app.route("/api/wait_check_settings", methods=["GET", "POST"])
+@app.route("/api/wait_check_keywords")
+def proxy_wait_check_request():
     try:
         options = {"json": request.get_json(silent=True)} if request.method == "POST" else {"params": request.args}
-        upstream = fetch_upstream("/api/wait_check_job", method=request.method, **options)
+        upstream = fetch_upstream(request.path, method=request.method, **options)
         try:
             data = upstream.json()
         except ValueError:
@@ -228,14 +229,6 @@ def open_upstream_stream(path, **kwargs):
         raise
 
 
-def extract_keywords(html):
-    keywords = []
-    for keyword in re.findall(r"fillKeyword\('([^']+)'\)", html or ""):
-        if keyword not in keywords:
-            keywords.append(keyword)
-    return keywords
-
-
 @app.route("/")
 @app.route("/tool/wait_check")
 def wait_check_ui():
@@ -264,10 +257,11 @@ def api_config():
 def api_keywords():
     fallback = ["早班全体", "中班全体", "晚班全体", "同意遗漏"]
     try:
-        response = fetch_upstream("/tool/wait_check")
+        response = fetch_upstream("/api/wait_check_keywords")
         response.raise_for_status()
-        keywords = extract_keywords(response.text)
-        return jsonify({"ok": True, "keywords": keywords or fallback, "source": "upstream"})
+        data = response.json()
+        keywords = list(dict.fromkeys([*fallback, *data.get("keywords", [])]))
+        return jsonify({"ok": True, "keywords": keywords, "source": data.get("source")})
     except Exception as exc:
         return jsonify({"ok": False, "keywords": fallback, "source": "fallback", "error": str(exc)}), 200
 
